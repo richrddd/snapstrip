@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SnapStrip · Mini Photo Booth</title>
+<style>
+:root{--pink:#ff70b7;--ink:#332536;--paper:#fff8fc}
+*{box-sizing:border-box}body{margin:0;background:#fff0f7;color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+header{padding:20px 16px;text-align:center;background:linear-gradient(120deg,#ffd7eb,#e9ddff)}
+h1{margin:0;font-size:30px;letter-spacing:1px}header p{margin:4px 0 0}
+main{max-width:980px;margin:18px auto;padding:0 14px;display:grid;grid-template-columns: minmax(280px,1fr) minmax(280px,1fr);gap:16px}
+.panel{background:white;border:2px solid #f5c9df;border-radius:18px;padding:15px;box-shadow:0 5px 18px #8e53751a}
+h2{font-size:18px;margin:0 0 12px}.camera{width:100%;aspect-ratio:4/3;object-fit:cover;background:#251b29;border-radius:12px;display:block}
+.actions,.controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+button,select,input{font:inherit;border-radius:10px;border:1px solid #e5bfd3;padding:9px 11px}
+button{background:#ffe0ef;cursor:pointer;color:#43283a;font-weight:650}button.primary{background:#f45da8;color:white;border-color:#f45da8}button:disabled{opacity:.45;cursor:not-allowed}
+.small{font-size:12px;color:#745c6c;margin:8px 0}.thumbs{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-top:10px}
+.thumb{width:100%;aspect-ratio:3/4;object-fit:cover;border:2px solid transparent;border-radius:8px;cursor:pointer;background:#f5eaf0}
+.thumb.active{border-color:#f45da8}.preview-wrap{background:#f9e8f1;border-radius:12px;padding:10px;display:flex;justify-content:center;min-height:220px}
+#strip{max-width:100%;max-height:440px;width:auto;height:auto;object-fit:contain;background:white;border-radius:4px}
+label{display:flex;align-items:center;gap:7px;font-size:13px}.controls label{flex-wrap:wrap}
+input[type=color]{width:40px;height:38px;padding:3px}input[type=range]{width:100px;padding:0}
+.status{min-height:20px;color:#80506c;font-size:12px;margin-top:8px}
+@media(max-width:700px){main{grid-template-columns:1fr}.panel{padding:12px}h1{font-size:26px}}
+</style>
+</head>
+<body>
+<header><h1>♡ SnapStrip ♡</h1><p>Your little pocket photo booth</p></header>
+<main>
+<section class="panel">
+<h2>1. Take your photos</h2>
+<video id="video" class="camera" autoplay playsinline muted></video>
+<div class="actions">
+<button id="start" class="primary">Start camera</button>
+<button id="switch">Switch camera</button>
+<button id="capture" disabled>Take photo</button>
+<button id="clear">Clear all</button>
+</div>
+<p class="small">Take up to 4 photos. Camera access needs permission and a secure page (HTTPS or localhost).</p>
+<div class="thumbs" id="thumbs"></div>
+<div class="status" id="status" role="status">Camera is off.</div>
+</section>
+<section class="panel">
+<h2>2. Customize your strip</h2>
+<div class="preview-wrap"><canvas id="strip" width="600" height="1200"></canvas></div>
+<div class="controls">
+<label>Border <input id="border" type="color" value="#ffffff"></label>
+<label>Background <input id="background" type="color" value="#ffd8eb"></label>
+<label>Sticker <select id="sticker"><option value="">None</option><option>♡</option><option>★</option><option>✿</option><option>☻</option><option>✨</option><option>🎀</option><option>🐻</option></select></label>
+</div>
+<h2 style="margin-top:16px">3. Edit selected photo</h2>
+<div class="controls">
+<label>Zoom <input id="zoom" type="range" min="1" max="2.5" step=".05" value="1"></label>
+<label>Rotate <select id="rotate"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></label>
+</div>
+<div class="actions">
+<button id="download" class="primary" disabled>Save photo strip</button>
+<button id="savePhoto" disabled>Save selected photo</button>
+</div>
+<div class="status" id="editStatus">Select a photo thumbnail to edit it.</div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id), video=$('video'), canvas=$('strip'),ctx=canvas.getContext('2d');
+let stream=null, facing='user', photos=[], selected=0, edits=[];
+function say(t){$('status').textContent=t}
+async function startCamera(){
+  try{
+    if(stream)stream.getTracks().forEach(t=>t.stop());
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing},audio:false});
+    video.srcObject=stream; $('capture').disabled=false; say('Camera ready. Smile!'); 
+  }catch(e){say('Could not open camera: '+e.message+' — check permission and use HTTPS.');}
+}
+$('start').onclick=startCamera;
+$('switch').onclick=()=>{facing=facing==='user'?'environment':'user';startCamera()};
+$('capture').onclick=()=>{
+  if(photos.length>=4){say('You have 4 photos. Clear all to start again.');return}
+  const c=document.createElement('canvas');c.width=video.videoWidth||640;c.height=video.videoHeight||480;
+  c.getContext('2d').drawImage(video,0,0,c.width,c.height);
+  photos.push(c);edits.push({zoom:1,rotate:0});selected=photos.length-1;renderThumbs();drawStrip();
+  $('download').disabled=false;$('savePhoto').disabled=false;say(`Photo ${photos.length} captured!`);
+};
+$('clear').onclick=()=>{photos=[];edits=[];selected=0;renderThumbs();drawStrip();$('download').disabled=true;$('savePhoto').disabled=true;say('Photos cleared.')};
+function renderThumbs(){
+  $('thumbs').innerHTML='';
+  photos.forEach((p,i)=>{const im=document.createElement('img');im.className='thumb'+(i===selected?' active':'');im.src=p.toDataURL();im.alt='Photo '+(i+1);im.onclick=()=>selectPhoto(i);$('thumbs').append(im)});
+}
+function selectPhoto(i){selected=i;$('zoom').value=edits[i].zoom;$('rotate').value=edits[i].rotate;renderThumbs();drawStrip();$('editStatus').textContent='Editing photo '+(i+1)+' of '+photos.length;}
+$('zoom').oninput=e=>{if(photos[selected]){edits[selected].zoom=+e.target.value;drawStrip()}};
+$('rotate').onchange=e=>{if(photos[selected]){edits[selected].rotate=+e.target.value;drawStrip()}};
+$('border').oninput=drawStrip;$('background').oninput=drawStrip;$('sticker').onchange=drawStrip;
+function drawPhoto(target,p,edit,x,y,w,h){
+  target.save();target.beginPath();target.rect(x,y,w,h);target.clip();
+  const rot=edit.rotate*Math.PI/180,zoom=edit.zoom;
+  target.translate(x+w/2,y+h/2);target.rotate(rot);
+  const pw=(edit.rotate%180===0?w:h)*zoom,ph=(edit.rotate%180===0?h:w)*zoom;
+  const scale=Math.max(pw/p.width,ph/p.height),dw=p.width*scale,dh=p.height*scale;
+  target.drawImage(p,-dw/2,-dh/2,dw,dh);target.restore();
+}
+function drawStrip(){
+  const n=photos.length,bg=$('background').value,border=$('border').value,sticker=$('sticker').value;
+  canvas.width=600;canvas.height=Math.max(300,n*330+80);ctx.fillStyle=bg;ctx.fillRect(0,0,600,canvas.height);
+  if(!n){ctx.fillStyle='#986d84';ctx.textAlign='center';ctx.font='28px system-ui';ctx.fillText('Your photo strip will appear here ♡',300,canvas.height/2);return}
+  const pad=34,gap=14,w=532,h=canvas.height/n-gap-10;
+  photos.forEach((p,i)=>{const y=pad+i*(h+gap);ctx.fillStyle=border;ctx.fillRect(22,y-8,556,h+16);drawPhoto(ctx,p,edits[i],pad,y,w,h);if(sticker){ctx.font='42px system-ui';ctx.textAlign='right';ctx.fillText(sticker,550,y+48)}});
+  ctx.fillStyle='#593b50';ctx.textAlign='center';ctx.font='20px system-ui';ctx.fillText('SNAPSTRIP  ♡',300,canvas.height-12);
+}
+function downloadCanvas(c,name){const a=document.createElement('a');a.download=name;a.href=c.toDataURL('image/png');a.click()}
+$('download').onclick=()=>downloadCanvas(canvas,'snapstrip.png');
+$('savePhoto').onclick=()=>{if(photos[selected])downloadCanvas(photos[selected],'snapstrip-photo-'+(selected+1)+'.png')};
+drawStrip();
+</script>
+</body></html>
